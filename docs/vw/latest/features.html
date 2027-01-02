@@ -538,6 +538,67 @@ public class LeaseItem { /* ... */ }</code></pre>
 </div>
 </div>
 <div class="sect1">
+<h2 id="message-of-the-day"><a class="anchor" href="#message-of-the-day"></a>Message of the day</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The Wicket viewer can display a time-limited operational notice in its footer.
+An active notice appears as a red banner with white text, and selecting it opens a dismissible dialog containing additional detail.</p>
+</div>
+<div class="sect2">
+<h3 id="application-provider"><a class="anchor" href="#application-provider"></a>Application provider</h3>
+<div class="paragraph">
+<p>Register one <a href="#refguide:applib:index/services/motd/MessageOfTheDayProvider.adoc" class="xref unresolved">MessageOfTheDayProvider</a> as an application service.
+The provider returns either one candidate <a href="#refguide:applib:index/services/motd/MessageOfTheDay.adoc" class="xref unresolved">MessageOfTheDay</a> or an empty <code>Optional</code>.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">@Service
+public class OperationalMessageProvider implements MessageOfTheDayProvider {
+
+    @Override
+    public Optional&lt;MessageOfTheDay&gt; getMessageOfTheDay() {
+        return Optional.of(new MessageOfTheDay(
+                "Scheduled update at 19:00",
+                "&lt;p&gt;The application will be briefly unavailable.&lt;/p&gt;",
+                Instant.parse("2026-08-26T18:30:00Z"),
+                Duration.ofHours(2)));
+    }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The title is rendered as escaped plain text.
+The detail is rendered as trusted, unsanitized HTML and therefore must be application-authored rather than derived from untrusted end-user input.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="scheduling-and-refresh"><a class="anchor" href="#scheduling-and-refresh"></a>Scheduling and refresh</h3>
+<div class="paragraph">
+<p>A message is active from its <code>displayFrom</code> instant, inclusive, until <code>displayFrom + displayDuration</code>, exclusive.
+The display duration must be positive, and construction fails if the derived end is outside the range supported by <code>Instant</code>.</p>
+</div>
+<div class="paragraph">
+<p>The Wicket footer asks the provider and evaluates the candidate against <code>ClockService</code> during each render.
+A message that changes, starts, or expires is therefore reflected after the next request that renders the existing page.
+An otherwise idle browser page is not updated by polling or a client-side timer.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="footer-and-dialog-behavior"><a class="anchor" href="#footer-and-dialog-behavior"></a>Footer and dialog behavior</h3>
+<div class="paragraph">
+<p>The banner uses component-scoped CSS and requires no additions to the application&#8217;s <code>application.css</code>.
+Long titles remain on one line and are truncated with an ellipsis so the other footer controls remain available.
+When no message is active, the credits, version, warning, and theme controls remain right-aligned.</p>
+</div>
+<div class="paragraph">
+<p>The detail dialog renders above its backdrop and supports its close control and configured keyboard dismissal.
+The history dropdown can be displayed alongside the MOTD by setting <a href="../../refguide/latest/config/sections/causeway.viewer.wicket.html#causeway.viewer.wicket.bookmarked-pages.show-drop-down-on-footer" class="xref page">causeway.viewer.wicket.bookmarked-pages.show-drop-down-on-footer</a> to <code>true</code>.
+That property now defaults to <code>false</code>, so applications upgrading from a configuration that relied on the old default must opt in explicitly to restore footer history.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
 <h2 id="where-am-i"><a class="anchor" href="#where-am-i"></a>Where am I? (Navigable trees)</h2>
 <div class="sectionbody">
 <div class="paragraph">
@@ -898,7 +959,7 @@ The <a href="../../security/latest/about.html" class="xref page">Security Manage
             </p>
         </div>
         <div class="revision">
-            <p>Revision: 4.0.0-M3-SNAPSHOT.20270101-0858-d18f724f</p>
+            <p>Revision: 4.0.0-M3-SNAPSHOT.20270102-0837-40a00521</p>
         </div>
     </div>
 </footer>

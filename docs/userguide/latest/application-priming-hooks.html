@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Application Priming Hooks :: causeway</title>
+    <title>Application Priming Hooks — Optimising Data Loading :: causeway</title>
     <link rel="canonical" href="https://apache-causeway-committers.github.io/causeway-nightly/userguide/latest/application-priming-hooks.html">
     <meta name="generator" content="Antora 3.2.3">
     <link rel="stylesheet" href="../../_/css/site.css">
@@ -238,7 +238,7 @@ page.parent doesn't seem to be set...
     <a class="nav-link" href="observability.html">Observability</a>
   </li>
   <li class="nav-item is-current-page" data-depth="1">
-    <a class="nav-link" href="application-priming-hooks.html">Application Priming Hooks</a>
+    <a class="nav-link" href="application-priming-hooks.html">Application Priming Hooks — Optimising Data Loading</a>
   </li>
   <li class="nav-item" data-depth="1">
     <a class="nav-link" href="value-types.html">Value types</a>
@@ -489,20 +489,77 @@ page.parent doesn't seem to be set...
 <nav class="breadcrumbs" aria-label="breadcrumbs">
   <ul>
     <li><a href="about.html">User Guide</a></li>
-    <li><a href="application-priming-hooks.html">Application Priming Hooks</a></li>
+    <li><a href="application-priming-hooks.html">Application Priming Hooks — Optimising Data Loading</a></li>
   </ul>
 </nav>
   <div class="edit-this-page"><a href="https://github.com/apache/causeway/edit/main/antora/components/userguide/modules/ROOT/pages/application-priming-hooks.adoc">Edit</a></div>
 </div>
 <article class="doc">
     <a name="section-top"></a>
-<h1 class="page">Application Priming Hooks</h1>
+<h1 class="page">Application Priming Hooks — Optimising Data Loading</h1>
 <div id="preamble">
 <div class="sectionbody">
 <div class="paragraph">
-<p>Applications can register selected synchronous preloading callbacks before ordinary actions and authorized Wicket domain-object page preparation.
-These callbacks can load objects likely to be needed into the current ORM persistence context, reducing repeated lazy-loading queries during the following work.
-The framework does not choose a batch-fetching strategy or open a separate transaction for a primer.</p>
+<p>If an action or a Wicket page issues a separate query for each item in a collection, an application <em>primer</em> can load the related data in advance.
+A primer is a synchronous callback that runs in the same persistence context as the work it prepares.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="n-plus-one"><a class="anchor" href="#n-plus-one"></a>Recognising an N+1 query problem</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Suppose that approving an invoice checks the price of every product on its lines.
+The Wicket page for the invoice also shows each product&#8217;s name.
+With lazy loading, a single query for the lines can trigger another query for each distinct product as the application reads its price or name.
+For 20 lines with 20 different products, that can mean 21 queries if the products are uncached and the ORM fetches them individually.</p>
+</div>
+<div class="paragraph">
+<p>If you control the query that loads the lines, you can fetch the products with them.
+If Causeway already has the invoice and only certain operations need the products, register a primer for those operations.
+For example, the following method in <code>InvoiceRepository</code> uses the current JPA <code>EntityManager</code> to fetch the lines and their products together.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">public void loadRelated(Invoice invoice) {
+    entityManager.createQuery("""
+            select l from InvoiceLine l
+            left join fetch l.product
+            where l.invoice = :invoice
+            """, InvoiceLine.class)
+        .setParameter("invoice", invoice)
+        .getResultList();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The method discards the result list because the persistence context retains the managed lines and their products.
+Accessing <code>invoice.getLines()</code> may still issue a collection query.
+The saving comes from avoiding individual product lookups.</p>
+</div>
+<div class="paragraph">
+<p>Enable SQL logging and compare the same action or page with and without the primer, starting each run with a fresh persistence context and equivalent cache state.
+Look for repeated product selects and include the primer&#8217;s own query in the comparison.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="choosing"><a class="anchor" href="#choosing"></a>Choosing where to load data</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Use a fetch join or an ORM batch fetch setting when callers routinely need the same related data.</p>
+</li>
+<li>
+<p>Use an action or view primer when the extra data is specific to an operation or page.
+This lets other callers keep lazy loading.</p>
+</li>
+<li>
+<p>Use an <a href="events.html" class="xref page">event subscriber</a> to react to a business event, such as sending a notification after approval.
+Keep business effects out of primers because the framework can call them again on a later request.</p>
+</li>
+</ul>
 </div>
 </div>
 </div>
@@ -510,7 +567,9 @@ The framework does not choose a batch-fetching strategy or open a separate trans
 <h2 id="registering-primers"><a class="anchor" href="#registering-primers"></a>Registering primers</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Implement <code>org.apache.causeway.applib.services.priming.PrimingRegistrar</code> as an application service:</p>
+<p>Implement <code>PrimingRegistrar</code> as an application service.
+Here, approval, recalculation and display share the query above.
+Sending an invoice uses a separate repository method that takes the selected delivery mode.</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -535,7 +594,7 @@ public class InvoicePrimers implements PrimingRegistrar {
             var mode = arguments.get(0, DeliveryMode.class);
             invoices.loadForDelivery(invoice, mode);
         });
-        registry.view(Invoice.class, invoices::loadForDisplay);
+        registry.view(Invoice.class, invoices::loadRelated);
     }
 }</code></pre>
 </div>
@@ -620,7 +679,7 @@ No application-supplied tracing labels or telemetry APIs are required.</p>
             </p>
         </div>
         <div class="revision">
-            <p>Revision: 4.0.0-M3-SNAPSHOT.20270101-0858-d18f724f</p>
+            <p>Revision: 4.0.0-M3-SNAPSHOT.20270102-0837-40a00521</p>
         </div>
     </div>
 </footer>
